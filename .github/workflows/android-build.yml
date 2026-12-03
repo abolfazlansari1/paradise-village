@@ -80,7 +80,12 @@ jobs:
       - name: Export Android test APK
         run: |
           mkdir -p build
-          godot --headless --path . --export-debug "Android" build/WhispersOfEldoria.apk
+          if ! godot --headless --path . --export-debug "Android" build/WhispersOfEldoria.apk --verbose > /tmp/android-export.log 2>&1; then
+            cat /tmp/android-export.log
+            echo "----- Godot editor log -----"
+            cat "$HOME/.config/godot/editor_log.txt" || true
+            exit 1
+          fi
           test -s build/WhispersOfEldoria.apk
 
       - name: Upload APK
