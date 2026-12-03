@@ -8,7 +8,6 @@ on:
       - "**.tscn"
       - "project.godot"
       - "export_presets.cfg"
-      - "signing/**"
       - ".github/workflows/android-build.yml"
 
 permissions:
@@ -23,10 +22,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install Java and Android export templates
+      - name: Install Android build dependencies and export templates
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends openjdk-17-jdk unzip curl
+          apt-get install -y --no-install-recommends openjdk-17-jdk unzip curl python3
           mkdir -p "$HOME/.local/share/godot/export_templates/4.4.1.stable"
           curl -L --fail --retry 3 \
             https://github.com/godotengine/godot/releases/download/4.4.1-stable/Godot_v4.4.1-stable_export_templates.tpz \
@@ -34,46 +33,21 @@ jobs:
           mkdir -p /tmp/godot-export-templates
           unzip -q /tmp/godot-export-templates.tpz -d /tmp/godot-export-templates
           cp /tmp/godot-export-templates/templates/* "$HOME/.local/share/godot/export_templates/4.4.1.stable/"
-          mkdir -p "$HOME/.config/godot"
+          mkdir -p "$HOME/.config/godot" "$HOME/.android"
           cat > "$HOME/.config/godot/editor_settings-4.tres" <<EOF
           [gd_resource type="EditorSettings" format=3]
           [resource]
           export/android/java_sdk_path = "/usr/lib/jvm/java-17-openjdk-amd64"
           export/android/android_sdk_path = "/usr/lib/android-sdk"
           EOF
+          # Temporary CI debug key: this permits a test APK, but is not a persistent release signature.
+          keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" \
+            -storepass android -alias androiddebugkey -keypass android \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
           java -version
+          python3 --version
           ls -lh "$HOME/.local/share/godot/export_templates/4.4.1.stable"
-
-      - name: Configure persistent Android signing key
-        env:
-          ANDROID_KEYSTORE_PASSWORD_B64: NTllNTUwNWRhY2ZmNWM1ZDVmNzg4MWE1YjYwMGI2YzJiOTNiZDFkZGM1ODcwMTEz
-          ANDROID_KEY_ALIAS: eldoria
-          VERSION_CODE: ${{ github.run_number }}
-        run: |
-          export ANDROID_KEYSTORE_PASSWORD="$(printf '%s' "$ANDROID_KEYSTORE_PASSWORD_B64" | base64 -d)"
-          base64 -d signing/eldoria-upload.jks.base64 > "$RUNNER_TEMP/eldoria-signing.jks"
-          test -s "$RUNNER_TEMP/eldoria-signing.jks"
-          export KEYSTORE_PATH="$RUNNER_TEMP/eldoria-signing.jks"
-          python3 - <<'PY'
-          import os, re
-          path = "export_presets.cfg"
-          text = open(path, encoding="utf-8").read()
-          values = {
-              "keystore/debug": os.environ["KEYSTORE_PATH"],
-              "keystore/debug_user": os.environ["ANDROID_KEY_ALIAS"],
-              "keystore/debug_password": os.environ["ANDROID_KEYSTORE_PASSWORD"],
-              "version/code": os.environ["VERSION_CODE"],
-          }
-          for key, value in values.items():
-              line = f'{key}="{value}"' if key != "version/code" else f'{key}={value}'
-              pattern = rf"^{re.escape(key)}=.*$"
-              if re.search(pattern, text, flags=re.M):
-                  text = re.sub(pattern, lambda _: line, text, flags=re.M)
-              else:
-                  marker = "[preset.0.options]"
-                  text = text.replace(marker, marker + "\n" + line, 1)
-          open(path, "w", encoding="utf-8").write(text)
-          PY
 
       - name: Validate project
         run: godot --headless --editor --path . --quit
@@ -81,7 +55,7 @@ jobs:
       - name: Run smoke tests
         run: godot --headless --path . --script res://tests/smoke_test.gd
 
-      - name: Export signed Android APK
+      - name: Export Android test APK
         run: |
           mkdir -p build
           godot --headless --path . --export-debug "Android" build/WhispersOfEldoria.apk
@@ -90,7 +64,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Whispers-of-Eldoria-Android
+          name: Whispers-of-Eldoria-Android-test
           path: build/WhispersOfEldoria.apk
           if-no-files-found: error
           retention-days: 14
