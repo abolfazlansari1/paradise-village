@@ -9,8 +9,10 @@ on:
       - "project.godot"
       - "export_presets.cfg"
       - ".github/workflows/android-build.yml"
+
 permissions:
   contents: read
+
 jobs:
   android:
     runs-on: ubuntu-latest
@@ -19,14 +21,76 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Install Java and Android export templates
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends openjdk-17-jdk unzip curl
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.4.1.stable"
+          curl -L --fail --retry 3 \
+            https://github.com/godotengine/godot/releases/download/4.4.1-stable/Godot_v4.4.1-stable_export_templates.tpz \
+            -o /tmp/godot-export-templates.tpz
+          mkdir -p /tmp/godot-export-templates
+          unzip -q /tmp/godot-export-templates.tpz -d /tmp/godot-export-templates
+          cp /tmp/godot-export-templates/templates/* "$HOME/.local/share/godot/export_templates/4.4.1.stable/"
+          mkdir -p "$HOME/.config/godot"
+          cat > "$HOME/.config/godot/editor_settings-4.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+          [resource]
+          export/android/java_sdk_path = "/usr/lib/jvm/java-17-openjdk-amd64"
+          export/android/android_sdk_path = "/usr/lib/android-sdk"
+          EOF
+          java -version
+          ls -lh "$HOME/.local/share/godot/export_templates/4.4.1.stable"
+
+      - name: Configure persistent Android signing key
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_KEY_ALIAS" ]; then
+            echo "::error::Add ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD and ANDROID_KEY_ALIAS in repository Actions secrets."
+            exit 1
+          fi
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/eldoria-signing.jks"
+          test -s "$RUNNER_TEMP/eldoria-signing.jks"
+          export KEYSTORE_PATH="$RUNNER_TEMP/eldoria-signing.jks"
+          python3 - <<'PY'
+          import os, re
+          path = "export_presets.cfg"
+          text = open(path, encoding="utf-8").read()
+          values = {
+              "keystore/debug": os.environ["KEYSTORE_PATH"],
+              "keystore/debug_user": os.environ["ANDROID_KEY_ALIAS"],
+              "keystore/debug_password": os.environ["ANDROID_KEYSTORE_PASSWORD"],
+              "version/code": os.environ["VERSION_CODE"],
+          }
+          for key, value in values.items():
+              line = f'{key}="{value}"' if key != "version/code" else f'{key}={value}'
+              pattern = rf"^{re.escape(key)}=.*$"
+              if re.search(pattern, text, flags=re.M):
+                  text = re.sub(pattern, lambda _: line, text, flags=re.M)
+              else:
+                  marker = "[preset.0.options]"
+                  text = text.replace(marker, marker + "\n" + line, 1)
+          open(path, "w", encoding="utf-8").write(text)
+          PY
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+
       - name: Validate project
         run: godot --headless --editor --path . --quit
+
       - name: Run smoke tests
         run: godot --headless --path . --script res://tests/smoke_test.gd
-      - name: Export Android APK
+
+      - name: Export signed Android APK
         run: |
           mkdir -p build
           godot --headless --path . --export-debug "Android" build/WhispersOfEldoria.apk
+          test -s build/WhispersOfEldoria.apk
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
