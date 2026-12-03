@@ -62,7 +62,7 @@ jobs:
               if re.search(pattern, data, flags=re.M):
                   data = re.sub(pattern, lambda _: line, data, flags=re.M)
               else:
-                  data = data.replace(marker, marker + "\\n" + line, 1)
+                  data = data.replace(marker, marker + "\n" + line, 1)
           open(path, "w", encoding="utf-8").write(data)
           PY
           java -version
