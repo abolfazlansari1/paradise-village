@@ -48,6 +48,7 @@ jobs:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          VERSION_CODE: ${{ github.run_number }}
         run: |
           if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_KEY_ALIAS" ]; then
             echo "::error::Add ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD and ANDROID_KEY_ALIAS in repository Actions secrets."
@@ -76,8 +77,6 @@ jobs:
                   text = text.replace(marker, marker + "\n" + line, 1)
           open(path, "w", encoding="utf-8").write(text)
           PY
-        env:
-          VERSION_CODE: ${{ github.run_number }}
 
       - name: Validate project
         run: godot --headless --editor --path . --quit
