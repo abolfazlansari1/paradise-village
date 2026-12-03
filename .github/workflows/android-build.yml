@@ -71,7 +71,7 @@ jobs:
                   text = re.sub(pattern, lambda _: line, text, flags=re.M)
               else:
                   marker = "[preset.0.options]"
-                  text = text.replace(marker, marker + "\\n" + line, 1)
+                  text = text.replace(marker, marker + "\n" + line, 1)
           open(path, "w", encoding="utf-8").write(text)
           PY
 
