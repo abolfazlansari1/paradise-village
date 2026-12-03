@@ -45,6 +45,26 @@ jobs:
             -storepass android -alias androiddebugkey -keypass android \
             -keyalg RSA -keysize 2048 -validity 10000 \
             -dname "CN=Android Debug,O=Android,C=US"
+          export DEBUG_KEYSTORE="$HOME/.android/debug.keystore"
+          python3 - <<'PY'
+          import os, re
+          path = "export_presets.cfg"
+          data = open(path, encoding="utf-8").read()
+          values = {
+              "keystore/debug": os.environ["DEBUG_KEYSTORE"],
+              "keystore/debug_user": "androiddebugkey",
+              "keystore/debug_password": "android",
+          }
+          marker = "[preset.0.options]"
+          for key, value in values.items():
+              line = f'{key}="{value}"'
+              pattern = rf"^{re.escape(key)}=.*$"
+              if re.search(pattern, data, flags=re.M):
+                  data = re.sub(pattern, lambda _: line, data, flags=re.M)
+              else:
+                  data = data.replace(marker, marker + "\\n" + line, 1)
+          open(path, "w", encoding="utf-8").write(data)
+          PY
           java -version
           python3 --version
           ls -lh "$HOME/.local/share/godot/export_templates/4.4.1.stable"
